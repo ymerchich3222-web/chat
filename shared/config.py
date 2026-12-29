@@ -1,0 +1,7 @@
+host="127.0.0.1"
+port=9999
+MAX_SIZE=4096 #en kilobytes donc enveron 4096 CARACTERE
+NONCE_SIZE = 12
+TAG_SIZE = 16
+OVERHEAD = NONCE_SIZE + TAG_SIZE        # 28 bytes
+MAX_PACKET_SIZE = MAX_SIZE + OVERHEAD   # 4124 bytes
