@@ -4,20 +4,21 @@ import os
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from server.client_handler import ciphers
-MAX_SIZE=4096 #en kilobytes donc enveron 4096 CARACTERE
-NONCE_SIZE = 12
-
+from shared.config import MAX_SIZE,NONCE_SIZE,MAX_PACKET_SIZE
+from shared.crypto import encrypte_bytes,decrypt_bytes
+import json
 def creer_paquet(text: str,aesgcm:AESGCM):
     tex=text.encode("utf-8")
-    l=len(tex)
-    if l==0 or l>MAX_SIZE:
-        raise ValueError
-    nounce=os.urandom(NONCE_SIZE) #kola mra kat3tina wahd le noeud jdid bax n7toh m3a lkey dyalna w maw93x moxkil m3a had t5rbi9
-    ciphertext=aesgcm.encrypt(nounce, tex, None)#hna kolxi m encripter fiha nounce wla les noueud dyali w tex lli gha n encripter mn b3d w hadxi 4ay 3awn mzyan
-    payload=nounce+ciphertext
-    ll=len(payload)
-    header=struct.pack(">I",ll)
-    return header+payload
+    try:
+        if len(tex)>MAX_SIZE or len(tex)==0:
+            raise ValueError
+        payload=encrypte_bytes(tex,aesgcm)#on fait aesgcm b7al wa7d l toolbox dyyal l users fiha les cle dyalhom poublique bach y3rf biha f server
+        ll=len(payload)
+        header=struct.pack(">I",ll)
+    except ValueError:
+        pass
+    else:
+        return header+payload
 async def envoyer_paquet(writer:asyncio.StreamWriter,text:str):
     aesgcm = ciphers.get(writer)#on cherche les cles dans le dict des cipher
     if aesgcm is None:
@@ -43,4 +44,15 @@ async def recevoir_packets(reader:asyncio.StreamReader,aesgcm:AESGCM):
         print("Authentication failed: tampered packet or wrong key\n")
         raise ValueError
     else:
-        return plaintext.decode("utf-8")#ila daz kolxi hwa hadak kanxof le message illi gha wsliner   
+        return plaintext.decode("utf-8")#ila daz kolxi hwa hadak kanxof le message illi gha wsliner
+async def send_json(writer:asyncio.StreamWriter,payload:dict,aesgcm:AESGCM):
+    text=json.dumps(payload)
+    await envoyer_paquet(writer,text,aesgcm)#hna 7wlna payload dyalna lli hwa 3ibara 3an dict l wa7d fichier json bax kolxi wli mndm
+async def recevoir_json(reader:asyncio.StreamReader,aesgcm:AESGCM):
+    js=await recevoir_packets(reader,aesgcm)
+    try:
+        js=json.loads(js)
+    except json.JSONDecodeError:
+        print("le packet est invalide")
+        raise ValueError
+

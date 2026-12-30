@@ -1,6 +1,7 @@
 import asyncio
 import struct
 import os
+import base64
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
@@ -10,6 +11,57 @@ from cryptography.hazmat.primitives.asymmetric.x25519 import (
     X25519PublicKey,
 )#hadxi hwa creptographique scheems bax ghandirohm an5dmo b AES m3a nounce b stream ciphers bax n5dmo nfss lcle mais tb9a bzaf et aussi bax twli asra3 
 #the X25519 makes us to construct our keys and destribute them with curve elliptique or diffi-hellman
+from shared.config import E2EE_HKDF_INFO,NONCE_SIZE ,OVERHEAD  
+def generate_e2ee_keypair():
+    privat=X25519PrivateKey.generate()
+    public_bytes = privat.public_key().public_bytes(
+        encoding=serialization.Encoding.Raw,
+        format=serialization.PublicFormat.Raw,
+    )
+    public_key_b64 = base64.b64encode(public_bytes).decode("ascii")
+    return privat,public_key_b64
+def derive_e2ee_cipher(my_private_key, peer_pub_b64: str) -> AESGCM:
+    # 1. Convertir le texte Base64 reçu du JSON en 32 octets bruts
+    peer_pub_bytes = base64.b64decode(peer_pub_b64, validate=True)
+
+    # 2. Reconstruire l'objet clé publique X25519 de l'interlocuteur
+    peer_pub_key = X25519PublicKey.from_public_bytes(peer_pub_bytes)
+
+    # 3. Calculer le secret partagé (Diffie-Hellman Alice <-> Bob)
+    shared_secret = my_private_key.exchange(peer_pub_key)
+
+    # 4. Dériver une clé AES-256 propre dédiée à l'E2EE
+    e2ee_key = HKDF(
+        algorithm=hashes.SHA256(),
+        length=32,
+        salt=None,
+        info=E2EE_HKDF_INFO,
+    ).derive(shared_secret)
+        # 5. Retourner le moteur de chiffrement prêt à l'emploi
+    return AESGCM(e2ee_key)
+def encrypte_bytes(byte:bytes,aesgcm:AESGCM):
+        nounce=os.urandom(NONCE_SIZE) #kola mra kat3tina wahd le noeud jdid bax n7toh m3a lkey dyalna w maw93x moxkil m3a had t5rbi9
+        ciphertext=aesgcm.encrypt(nounce, byte, None)#hna kolxi m encripter fiha nounce wla les noueud dyali w tex lli gha n encripter mn b3d w hadxi 4ay 3awn mzyan
+        return nounce+ciphertext
+def decrypt_bytes(payload:bytes, aesgcm:AESGCM):
+    l=len(payload)
+    if l<OVERHEAD:# kan9raw text hwa lwl 7itax momkin ytissft fichier fih 2Go ou fih 9l min dakxi illi bghina w nti7o f ,axkill 5rin mnha t3tal dyal decrytio lwa7d sabab bsite
+        print("la langeur de ce message est depasse les limites  ")#pour eviter les Dos
+        raise ValueError
+    nonce=payload[:NONCE_SIZE] #hna kan7ydo a partie dyal l nounce lli 3ndna w kanxofo l message w mn ba3d gha n diro decription w nxofo ax wa93
+    ciphertext=payload[NONCE_SIZE:]# hna knxdo ghi cipher text 7itax cipher text kayn mn nounce_size 7t ll a5r dakxi 3lax
+    try:
+        return aesgcm.decrypt(nonce, ciphertext, None)#hna kan decipter le message dyali dakxi 3lax 
+    except InvalidTag:
+            print("Authentication failed: tampered packet or wrong key\n")
+            raise ValueError
+def encrypt_e2ee(text:str,peer_aesgcm):
+    tex=encrypte_bytes(text.encode("utf-8"),peer_aesgcm)#bax l message dyali wli m9foule w may9drx 7ta server y9rah bax n assuriw privacy w n5rjou mn bab was3 w had star drnah 7itax aes-gcm kat5dm 3la les bytes o safi maxi 3la kolxi 
+    return base64.b64encode(tex).decode("ascii") # on encode le text le text b64 et apres on le decode en des str
+def decrypte_e2ee(ciphertxt_b64:str,peer_aesgcm):
+    text = base64.b64decode(ciphertxt_b64, validate=True)#on decode le message
+    return decrypt_bytes(text, peer_aesgcm).decode("utf-8")#peer_aesgcm hwa lmifta7 illi katxarkoh binathom bax dakxi ykon unique ghir binathom w kan7wloh l cahine des caractere
+
 async def handshake(reader, writer ):
     private_key = X25519PrivateKey.generate()#kansawb l public cle dyali bax ndiro diffe-helman w nsifto les cle dyalna mn b3d bax ndiro hybrid increption f balst man wliw kola mrra nsawbo kle statique kan5liw dakxi dynamique
     my_public_bytes = private_key.public_key().public_bytes(
