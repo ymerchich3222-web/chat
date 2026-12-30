@@ -1,16 +1,24 @@
 import asyncio
-from shared.config import host,port
-from shared.crypto import handshake,generate_e2ee_keypair
+from shared.config import host,port,KEYS_DIR
+from shared.crypto import handshake,generate_e2ee_keypair,load_or_creat_identity
 from client.chat_interface import envoyer_message,recevoir
+import os
 async def main():
     print("pour savoir les protocoles qu'il faut utliser ecrire /help sans rien pour savoir les commandes que tu peut utuliser")
+    while True:
+        nickname=(await asyncio.to_thread(input,"choisir une nickname pour t'authentifier"))#entrer le bon pseudo pour bien savoir le type de ed25519 qu'on va  utuliser
+        if nickname and not any (c in nickname for c in (" ","/","\\")) and ".."not in nickname:
+            break
+    client_id=load_or_creat_identity(os.path.join(KEYS_DIR,f"{nickname}_ed25519.key"))#crrer l'identite qu'on va utuliser pour bien l'etuliser
+    tofu_path=os.path.join(KEYS_DIR,f"known_peers_{nickname}.json")
+
     try:
         reader,writer= await asyncio.open_connection(host, port)
     except ConnectionRefusedError:
         print("impossible de se connecter au serveur (verifie qu'il est bien lance)")
         return
     try:
-        aesgcm=await handshake(reader,writer)
+        aesgcm=await handshake(reader,writer,client_id,expected_peer_id=f"server:{host}:{port}",tofu_path=tofu_path)
         e2ee_priv, e2ee_pub_b64 = generate_e2ee_keypair()
         peer_ciphers = {}
         pending_messages = {}
@@ -24,6 +32,8 @@ async def main():
             task.cancel()
         if pending:
             await asyncio.gather(*pending, return_exceptions=True)
+    except (asyncio.IncompleteReadError,ConnectionError,ValueError,OSError)as err:
+        print(f"[!] handshake/ securite echoue :{err}")
     finally:
         writer.close()
         await writer.wait_closed()#to close proprely the connection 

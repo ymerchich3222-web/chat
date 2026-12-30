@@ -2,7 +2,7 @@ import asyncio
 import struct
 import os
 import base64
-from cryptography.exceptions import InvalidTag
+from cryptography.exceptions import InvalidTag,InvalidSignature
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from cryptography.hazmat.primitives import hashes, serialization
@@ -11,7 +11,14 @@ from cryptography.hazmat.primitives.asymmetric.x25519 import (
     X25519PublicKey,
 )#hadxi hwa creptographique scheems bax ghandirohm an5dmo b AES m3a nounce b stream ciphers bax n5dmo nfss lcle mais tb9a bzaf et aussi bax twli asra3 
 #the X25519 makes us to construct our keys and destribute them with curve elliptique or diffi-hellman
-from shared.config import E2EE_HKDF_INFO,NONCE_SIZE ,OVERHEAD  
+from shared.config import E2EE_HKDF_INFO,NONCE_SIZE ,OVERHEAD,HANDSHAKE_SIG_CONTEXT
+from cryptography.hazmat.primitives.asymmetric.ed25519 import(
+    Ed25519PrivateKey,
+    Ed25519PublicKey, 
+)
+import hashlib
+import json
+
 def generate_e2ee_keypair():
     privat=X25519PrivateKey.generate()
     public_bytes = privat.public_key().public_bytes(
@@ -61,16 +68,66 @@ def encrypt_e2ee(text:str,peer_aesgcm):
 def decrypte_e2ee(ciphertxt_b64:str,peer_aesgcm):
     text = base64.b64decode(ciphertxt_b64, validate=True)#on decode le message
     return decrypt_bytes(text, peer_aesgcm).decode("utf-8")#peer_aesgcm hwa lmifta7 illi katxarkoh binathom bax dakxi ykon unique ghir binathom w kan7wloh l cahine des caractere
+def load_or_creat_identity(path:str):
+    if os.path.exixts(path):
+        with open(path,"rb") as f:
+            return Ed25519PrivateKey.from_private_bytes(f.read())
+    os.makedirs(os.path.dirname(path) or "." ,exist_ok=True)
+    priv=Ed25519PrivateKey.generate()
+    raw=priv.private_bytes(
+        encoding=serialization.Encoding.Raw,
+        format=serialization.PrivateFormat.Raw,
+        encryption_algorithm=serialization.NoEncryption(),  
+    )
+    with open(path,"wb") as f:
+        f.write(raw)
+        return priv
+def sign_key_bundle(ed_priv:Ed25519PrivateKey,context:bytes,payload:bytes):
+    return ed_priv.sign(context+b"|" + payload)
+def verify_key_bundle(ed_pub_bytes:bytes,signature:bytes,context:bytes,payload:bytes):
+    if len(ed_pub_bytes)!=32 or len(signature)!=64:
+        raise ValueError("Taille Ed25519 invalide")
+    ed_pub=Ed25519PublicKey.from_public_bytes(ed_pub_bytes)
+    try:
+        ed_pub.verify(signature,context + b"|" + payload)
+    except InvalidSignature as err:
+        raise ValueError("Signature Ed25519 inavlide (mitm possible)") from err
+def check_tofu(peer_id:str,ed_pub_bytes:bytes,store_path:str):
+    fp=hashlib.sha256(ed_pub_bytes).hexdigest
+    known={}
+    if os.path.exists(store_path):
+        with open(store_path,"r",encoding="utf-8") as f:
+            known=json.load(f)
+    if peer_id not in known:
+        known[peer_id]=fp
+        os.makedirs(os.path.direname(store_path) or ".",exist_ok=True)
+        with open(store_path,"w",encoding="utf-8")as f:
+            json.dump(known,f,indent=2)
+        print(f"[TOFU] Nouvelle empreint pour {peer_id}: {fp[:16]}......")
+        return
+    if known[peer_id]!=fp:
+        raise ValueError(f"[alerte MitM] le cle de {peer_id} a change !")
 
-async def handshake(reader, writer ):
+async def handshake(reader, writer,identity_priv:Ed25519PrivateKey,expected_peer_id:str=None, tofu_path :str=None ):
     private_key = X25519PrivateKey.generate()#kansawb l public cle dyali bax ndiro diffe-helman w nsifto les cle dyalna mn b3d bax ndiro hybrid increption f balst man wliw kola mrra nsawbo kle statique kan5liw dakxi dynamique
     my_public_bytes = private_key.public_key().public_bytes(
     encoding=serialization.Encoding.Raw,
     format=serialization.PublicFormat.Raw,
 )# it drives my public key frome my private one then it transforme it to a raw bytes
-    writer.write(my_public_bytes) #it sends my public key into the network to reeceive theme
+    my_ed=identity_priv.public_key().public_bytes(
+        encoding=serialization.Encoding.Raw,
+        format=serialization.PublicFormat.Raw
+    )
+    sig=sign_key_bundle(identity_priv,HANDSHAKE_SIG_CONTEXT,my_public_bytes)
+    writer.write(my_public_bytes+my_ed+sig) #it sends my public key into the network to reeceive theme and sifn it also to know if that is really me or just a sniffer
     await writer.drain()
-    peer_public_bytes = await reader.readexactly(32)#we recieve the public key of our client 
+    peer_public_bytes = await reader.readexactly(128)#we recieve the public key and the sign of the client 
+    peer_x25519=peer_public_bytes[:32] #we extaruct the public key of the client 
+    peer_ed=peer_public_bytes[32:64]# we extract the identity
+    peer_sig=peer_public_bytes[64:128]#kan5rjou signature bax nt799o
+    verify_key_bundle(peer_ed,peer_sig,HANDSHAKE_SIG_CONTEXT,peer_x25519)#kant799o mn signazure bax dakxi ykon hwa hadak
+    if expected_peer_id and tofu_path:
+        check_tofu(expected_peer_id,peer_ed, tofu_path) 
     peer_public_key = X25519PublicKey.from_public_bytes(peer_public_bytes)#we collect the bytes that we received then we transforme theme to the public key that we are going to use  
     shared_secret = private_key.exchange(peer_public_key) #kansifto les cles dyalna f network kansifto l public infos w had le block kamel  w kandiro the deffi-hellman the version X25519
     session_key = HKDF(

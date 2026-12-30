@@ -1,6 +1,6 @@
 import asyncio
 import os
-from shared.crypto import handshake
+from shared.crypto import handshake,load_or_creat_identity
 import json
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 import base64
@@ -11,6 +11,8 @@ ADMINS=set()#pour les admins qu'on un login ou les proprieter de l'app pour le c
 MUTED=set()
 MON_DE_PASS_SECRET = os.getenv("CHAT_ADMIN_PASSWORD", "changeme")
 public_key={}
+from shared.config import KEYS_DIR
+server_identity=load_or_creat_identity(os.path.join(KEYS_DIR,"server_ed25519.key"))
 async def envoyer_json_client(writer,payload):
     aesgcm=clients.get(writer)
     await send_json(writer,payload,aesgcm)#ici on fait de chercher le client qu'on va envyer sont message et aussi sans cle pour dichfrer le message d'auter client sans le serveur savoir what is going on
@@ -73,7 +75,7 @@ async def broadcast(expediteur_nick:str,message:str):
 async def handle_connection(reader:asyncio.StreamReader ,writer:asyncio.StreamWriter):
     nickname=None
     try:
-        aesgcm = await handshake(reader, writer)
+        aesgcm = await handshake(reader, writer,server_identity)
         ciphers[writer] = aesgcm
         paquet=await recevoir_json(reader,aesgcm)
         if not isinstance(paquet,dict) or paquet.get("type")!="register":
