@@ -22,8 +22,8 @@ async def main():
         e2ee_priv, e2ee_pub_b64 = generate_e2ee_keypair()
         peer_ciphers = {}
         pending_messages = {}
-        task1=asyncio.create_task(envoyer_message(writer,aesgcm,e2ee_pub_b64,peer_ciphers,pending_messages))#envoi c'est writer
-        task2=asyncio.create_task(recevoir(reader,writer,aesgcm,e2ee_priv,peer_ciphers,pending_messages))#reception c'est reader
+        task1=asyncio.create_task(envoyer_message(writer,aesgcm,nickname,client_id,e2ee_pub_b64,peer_ciphers,pending_messages))#envoi c'est writer
+        task2=asyncio.create_task(recevoir(reader,writer,aesgcm,e2ee_priv,peer_ciphers,pending_messages,tofu_path))#reception c'est reader
         done, pending = await asyncio.wait(
             [task1, task2],
             return_when=asyncio.FIRST_COMPLETED, #mli kayw9f wa7d fihom knsddo l5rin bitarui9a nadifa 3akss gather kantsnnaw 7ta tkml kola task 3ad kandozo
